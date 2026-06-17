@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>退職資産シミュレーター (日本)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen">
+<header class="border-b border-slate-700 px-6 py-4">
+  <h1 class="text-2xl font-bold text-cyan-400">退職資産シミュレーター (日本)</h1>
+  <p class="text-sm text-slate-400">積立フェーズ + 取崩フェーズで「資産が何歳まで持つか」を概算。CSV / 折れ線グラフ対応。</p>
+</header>
+
+<div class="mx-4 mt-3 px-4 py-2 bg-rose-950 border-2 border-rose-600 rounded text-rose-100 font-bold text-sm" role="alert">
+  ⚠ 本ツールは金融助言ではありません。年金/医療費は別途試算が必要。FP・金融機関への相談を推奨。娯楽・概算用途のみ。
+</div>
+
+<main class="px-4 py-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
+  <section class="bg-slate-800 p-4 rounded border border-slate-700">
+    <h2 class="text-base font-semibold mb-3 text-cyan-300">入力</h2>
+    <div class="space-y-3">
+      <div>
+        <label for="curAge" class="block text-xs text-slate-400 mb-1">現年齢</label>
+        <input type="number" id="curAge" value="35" min="20" max="80" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-sm" aria-label="現年齢">
+      </div>
+      <div>
+        <label for="retAge" class="block text-xs text-slate-400 mb-1">退職年齢</label>
+        <input type="number" id="retAge" value="65" min="40" max="90" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-sm" aria-label="退職年齢">
+      </div>
+      <div>
+        <label for="lifeAge" class="block text-xs text-slate-400 mb-1">平均寿命 (上限・歳)</label>
+        <input type="number" id="lifeAge" value="95" min="60" max="110" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-sm" aria-label="平均寿命">
+      </div>
+      <div>
+        <label for="curAsset" class="block text-xs text-slate-400 mb-1">現預金 (円)</label>
+        <input type="number" id="curAsset" value="3000000" min="0" step="100000" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-sm" aria-label="現預金">
+      </div>
+      <div>
+        <label for="monthly" class="block text-xs text-slate-400 mb-1">月積立 (円)</label>
+        <input type="number" id="monthly" value="50000" min="0" step="1000" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-sm" aria-label="月積立">
+      </div>
+      <div>
+        <label for="rate" class="block text-xs text-slate-400 mb-1">想定利回り (% / 年)</label>
+        <input type="number" id="rate" value="4" min="0" max="20" step="0.1" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-sm" aria-label="利回り">
+      </div>
+      <div>
+        <label for="livingCost" class="block text-xs text-slate-400 mb-1">退職後月生活費 (円)</label>
+        <input type="number" id="livingCost" value="250000" min="0" step="10000" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded text-sm" aria-label="月生活費">
+      </div>
+      <div class="pt-3 flex flex-wrap gap-2">
+        <button type="button" id="btn-calc" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 rounded text-sm font-bold" aria-label="計算">計算</button>
+        <button type="button" id="btn-save" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 rounded text-sm" aria-label="履歴保存">保存</button>
+        <button type="button" id="btn-csv" class="px-3 py-1.5 bg-sky-700 hover:bg-sky-600 rounded text-sm" aria-label="CSV エクスポート">CSV</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="bg-slate-800 p-4 rounded border border-slate-700 lg:col-span-2">
+    <h2 class="text-base font-semibold mb-3 text-cyan-300">結果サマリ</h2>
+    <div id="summary" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm"></div>
+    <h3 class="text-sm font-semibold mt-4 mb-2 text-slate-300">年次推移 (折れ線)</h3>
+    <canvas id="chart" width="800" height="240" class="w-full bg-slate-900 rounded border border-slate-700"></canvas>
+  </section>
+</main>
+
+<section class="px-4 py-2">
+  <h2 class="text-base font-semibold mb-2 text-cyan-300">年次推移テーブル</h2>
+  <div class="overflow-auto max-h-96 border border-slate-700 rounded">
+    <table class="w-full text-xs font-mono">
+      <thead class="bg-slate-800 sticky top-0">
+        <tr>
+          <th class="px-2 py-1 text-left">歳</th>
+          <th class="px-2 py-1 text-left">フェーズ</th>
+          <th class="px-2 py-1 text-right">入金/出金</th>
+          <th class="px-2 py-1 text-right">資産残高</th>
+        </tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="px-4 py-2">
+  <h2 class="text-base font-semibold mb-2 text-cyan-300">履歴 (最大 20 件)</h2>
+  <div id="history-list" class="space-y-1 max-h-48 overflow-auto"></div>
+  <button type="button" id="btn-clear-history" class="mt-2 px-3 py-1 bg-rose-800 hover:bg-rose-700 rounded text-xs" aria-label="履歴クリア">履歴クリア</button>
+</section>
+
+<div id="toast" class="fixed bottom-4 right-4 bg-cyan-700 px-4 py-2 rounded shadow-lg text-sm opacity-0 transition-opacity pointer-events-none">通知</div>
+
+<footer class="px-6 py-3 text-xs text-slate-500 border-t border-slate-700 mt-4">
+  静的 SPA・Tailwind CDN のみ・外部送信ゼロ・娯楽/概算用途
+</footer>
+
+<script>
+'use strict';
+const STORAGE_KEY = 'app685-history';
+const DRAFT_KEY = 'app685-draft';
+const MAX_HISTORY = 20;
+const el = (id) => document.getElementById(id);
+
+function fmt(n) { return Math.round(n).toLocaleString('ja-JP'); }
+function showToast(msg) { const t = el('toast'); t.textContent = msg; t.style.opacity = '1'; setTimeout(() => { t.style.opacity = '0'; }, 1500); }
+
+let lastResult = null;
+
+function calc() {
+  const curAge = parseInt(el('curAge').value) || 30;
+  const retAge = parseInt(el('retAge').value) || 65;
+  const lifeAge = parseInt(el('lifeAge').value) || 95;
+  const curAsset = parseFloat(el('curAsset').value) || 0;
+  const monthly = parseFloat(el('monthly').value) || 0;
+  const rate = (parseFloat(el('rate').value) || 0) / 100;
+  const livingCost = parseFloat(el('livingCost').value) || 0;
+
+  const rMonthly = rate / 12;
+  let balance = curAsset;
+  const rows = [];
+  let depleteAge = null;
+
+  // 積立フェーズ
+  for (let age = curAge; age < retAge; age++) {
+    for (let m = 0; m < 12; m++) {
+      balance = balance * (1 + rMonthly) + monthly;
+    }
+    rows.push({ age: age + 1, phase: '積立', flow: monthly * 12, balance });
+  }
+  const retAsset = balance;
+
+  // 取崩フェーズ
+  for (let age = retAge; age < lifeAge; age++) {
+    for (let m = 0; m < 12; m++) {
+      balance = balance * (1 + rMonthly) - livingCost;
+      if (balance < 0 && depleteAge === null) {
+        depleteAge = age + (m + 1) / 12;
+        balance = 0;
+      }
+    }
+    rows.push({ age: age + 1, phase: '取崩', flow: -livingCost * 12, balance: Math.max(0, balance) });
+    if (balance <= 0) break;
+  }
+
+  lastResult = { curAge, retAge, lifeAge, curAsset, monthly, rate: rate * 100, livingCost, retAsset, depleteAge, rows };
+  renderResult();
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ curAge, retAge, lifeAge, curAsset, monthly, rate: rate * 100, livingCost })); } catch (e) {}
+}
+
+function renderResult() {
+  if (!lastResult) return;
+  const r = lastResult;
+  const lastRow = r.rows[r.rows.length - 1];
+  const items = [
+    { label: '退職時資産', val: fmt(r.retAsset) + ' 円', color: 'text-cyan-300' },
+    { label: '資産尽きる年齢', val: r.depleteAge ? r.depleteAge.toFixed(1) + ' 歳' : (lastRow.balance > 0 ? `${r.lifeAge} 歳以降も残存 (${fmt(lastRow.balance)} 円)` : '不明'), color: r.depleteAge && r.depleteAge < r.lifeAge ? 'text-rose-400' : 'text-emerald-400' },
+    { label: '取崩年数', val: r.depleteAge ? (r.depleteAge - r.retAge).toFixed(1) + ' 年' : (r.lifeAge - r.retAge) + ' 年 +α', color: 'text-amber-300' },
+    { label: '退職後月生活費', val: fmt(r.livingCost) + ' 円', color: 'text-slate-200' }
+  ];
+  const sum = el('summary'); sum.innerHTML = '';
+  items.forEach(it => {
+    const d = document.createElement('div');
+    d.className = 'bg-slate-900 p-3 rounded border border-slate-700';
+    d.innerHTML = `<div class="text-xs text-slate-400">${it.label}</div><div class="text-base font-bold ${it.color}">${it.val}</div>`;
+    sum.appendChild(d);
+  });
+
+  const tb = el('table-body'); tb.innerHTML = '';
+  r.rows.forEach((row, i) => {
+    const tr = document.createElement('tr');
+    tr.className = i % 2 ? 'bg-slate-900' : 'bg-slate-800';
+    const color = row.phase === '取崩' ? 'text-rose-300' : 'text-emerald-300';
+    tr.innerHTML = `<td class="px-2 py-1">${row.age}</td>
+      <td class="px-2 py-1 ${color}">${row.phase}</td>
+      <td class="px-2 py-1 text-right">${(row.flow > 0 ? '+' : '') + fmt(row.flow)}</td>
+      <td class="px-2 py-1 text-right font-bold text-cyan-300">${fmt(row.balance)}</td>`;
+    tb.appendChild(tr);
+  });
+
+  drawChart();
+}
+
+function drawChart() {
+  const canvas = el('chart'); const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, H);
+  if (!lastResult) return;
+  const rows = lastResult.rows;
+  const max = Math.max(...rows.map(r => r.balance), 1);
+  const padL = 70, padR = 20, padT = 20, padB = 28;
+  const gw = W - padL - padR, gh = H - padT - padB;
+
+  // grid
+  ctx.strokeStyle = '#334155'; ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (gh / 4) * i;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    const v = max * (1 - i / 4);
+    ctx.fillText(Math.round(v / 10000) + '万', 4, y + 3);
+  }
+
+  // 退職年齢の縦線
+  const retIdx = rows.findIndex(r => r.phase === '取崩');
+  if (retIdx >= 0) {
+    const x = padL + (retIdx / Math.max(rows.length - 1, 1)) * gw;
+    ctx.strokeStyle = '#f59e0b'; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + gh); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = '#f59e0b'; ctx.fillText('退職', x + 2, padT + 12);
+  }
+
+  // 折れ線
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath();
+  rows.forEach((r, i) => {
+    const x = padL + (i / Math.max(rows.length - 1, 1)) * gw;
+    const y = padT + gh - (r.balance / max) * gh;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // x labels
+  ctx.fillStyle = '#cbd5e1';
+  const step = Math.max(1, Math.ceil(rows.length / 10));
+  rows.forEach((r, i) => {
+    if (i % step === 0 || i === rows.length - 1) {
+      const x = padL + (i / Math.max(rows.length - 1, 1)) * gw;
+      ctx.fillText(r.age + '歳', x - 12, H - 8);
+    }
+  });
+}
+
+function exportCsv() {
+  if (!lastResult) { showToast('先に計算'); return; }
+  const head = '歳,フェーズ,入出金,資産残高\n';
+  const body = lastResult.rows.map(r => `${r.age},${r.phase},${Math.round(r.flow)},${Math.round(r.balance)}`).join('\n');
+  const blob = new Blob([head + body], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'retirement.csv';
+  document.body.appendChild(a); a.click(); a.remove(); showToast('CSV ダウンロード');
+}
+
+function loadHistory() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch (e) { return []; } }
+function saveHistory(arr) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(arr.slice(0, MAX_HISTORY))); } catch (e) {} }
+function renderHistory() {
+  const list = loadHistory(); const wrap = el('history-list'); wrap.innerHTML = '';
+  if (list.length === 0) { wrap.innerHTML = '<p class="text-xs text-slate-500">履歴なし</p>'; return; }
+  list.forEach((h, i) => {
+    const div = document.createElement('div');
+    div.className = 'flex items-center gap-2 bg-slate-800 px-2 py-1 rounded text-xs';
+    const span = document.createElement('span'); span.className = 'flex-1 text-slate-300';
+    span.textContent = `[${h.t}] ${h.curAge}→${h.retAge}→${h.lifeAge}歳 月積${h.monthly.toLocaleString()} 生活費${h.livingCost.toLocaleString()} → ${h.depleteAge ? h.depleteAge.toFixed(1) + '歳で枯渇' : '残存'}`;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'px-2 py-0.5 bg-cyan-700 hover:bg-cyan-600 rounded';
+    btn.textContent = '読込'; btn.setAttribute('aria-label', `履歴 ${i + 1} 読込`);
+    btn.addEventListener('click', () => {
+      el('curAge').value = h.curAge; el('retAge').value = h.retAge; el('lifeAge').value = h.lifeAge;
+      el('curAsset').value = h.curAsset; el('monthly').value = h.monthly; el('rate').value = h.rate; el('livingCost').value = h.livingCost;
+      calc(); showToast('読込');
+    });
+    div.append(span, btn); wrap.appendChild(div);
+  });
+}
+
+el('btn-calc').addEventListener('click', calc);
+el('btn-save').addEventListener('click', () => {
+  if (!lastResult) { showToast('先に計算'); return; }
+  const item = { t: new Date().toLocaleString('ja-JP'), curAge: lastResult.curAge, retAge: lastResult.retAge, lifeAge: lastResult.lifeAge, curAsset: lastResult.curAsset, monthly: lastResult.monthly, rate: lastResult.rate, livingCost: lastResult.livingCost, depleteAge: lastResult.depleteAge };
+  const list = loadHistory(); list.unshift(item); saveHistory(list); renderHistory(); showToast('保存しました');
+});
+el('btn-csv').addEventListener('click', exportCsv);
+el('btn-clear-history').addEventListener('click', () => { if (confirm('履歴を削除？')) { saveHistory([]); renderHistory(); showToast('削除'); } });
+['curAge', 'retAge', 'lifeAge', 'curAsset', 'monthly', 'rate', 'livingCost'].forEach(id => el(id).addEventListener('input', calc));
+
+try {
+  const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+  if (d) { ['curAge', 'retAge', 'lifeAge', 'curAsset', 'monthly', 'rate', 'livingCost'].forEach(k => { if (d[k] !== undefined) el(k).value = d[k]; }); }
+} catch (e) {}
+calc(); renderHistory();
+</script>
+</body>
+</html>
